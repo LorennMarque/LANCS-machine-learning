@@ -1,4 +1,5 @@
 import numpy as np
+import math
 
 # What: 
 # Different initalization methods
@@ -16,7 +17,7 @@ def glorot_init(n_inputs, n_outputs):
     print("Glorot Initalization")
 
     mean = 0
-    s_deviation = (2 / (n_inputs + n_outputs))
+    s_deviation = math.sqrt((2 / (n_inputs + n_outputs)))
 
     return np.random.normal(mean, s_deviation)
 
@@ -26,7 +27,7 @@ def he_init(n_inputs, n_outputs):
     print("He Initalization")
 
     mean = 0
-    s_deviation = (2 / (n_inputs))
+    s_deviation = math.sqrt((2 / (n_inputs)))
 
     return np.random.normal(mean, s_deviation)
 
@@ -36,6 +37,6 @@ def lecun_init(n_inputs, n_outputs):
     print("LeCun Initalization")
 
     mean = 0
-    s_deviation = (1 / (n_inputs))
+    s_deviation = math.sqrt((1 / (n_inputs)))
 
     return np.random.normal(mean, s_deviation)

@@ -40,6 +40,8 @@ class MLP:
 
         weights_input2hidden = np.zeros((n_input_nodes, n_hidden))
 
+        np.random.seed(40278603) # My student ID
+
         for row in range(n_input_nodes):
             for col in range(n_hidden):
                 weights_input2hidden[row, col] = initialization(n_input_nodes, n_hidden)
@@ -52,7 +54,7 @@ class MLP:
                 weights_hidden2output[row, col] = initialization(n_hidden, len(output_values))
 
         # LOOP START ==========================================================
-        for epoch in range(1, max_iter):
+        for epoch in range(0, max_iter):
             print(f"Epoch: {epoch}")
 
         # a. Foward propagation
