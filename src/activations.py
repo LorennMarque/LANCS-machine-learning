@@ -21,6 +21,12 @@ def silu(v):
     v = np.asarray(v)
     return v * sigmoid(v)
 
+
+def softmax(v):
+    v = np.asarray(v)
+    exp_v = np.exp(v - np.max(v, axis=-1, keepdims=True))
+    return exp_v / np.sum(exp_v, axis=-1, keepdims=True)
+
 # derivatives versions #####################################################################
 
 def derivative_relu(v):
@@ -47,3 +53,8 @@ def derivative_silu(v):
     v = np.asarray(v)
     s = sigmoid(v)
     return s + v * s * (1 - s)
+
+def derivative_softmax(v):
+    v = np.asarray(v)
+    s = softmax(v)
+    return np.diag(s) - np.outer(s, s)

@@ -6,13 +6,34 @@ from src.activations import *
 
 class MLP:
     # For this MLP i followed the steps in Wk3-Lab instructions pdf
-    def __init__(self, loss_function, df_loss_function, hidden_layer_nodes, activation=relu, df_activation= derivative_relu):
+    def __init__(
+        self,
+        loss_function,
+        df_loss_function,
+        hidden_layer_nodes,
+        output_activation=relu,
+        df_output_activation=derivative_relu,
+        hidden_activation=relu,
+        df_hidden_activation=derivative_relu
+    ):
+        # Loss function
         self.loss_function = loss_function
         self.df_loss_function = df_loss_function
+
+        # Network architecture
         self.hidden_layer_nodes = hidden_layer_nodes
-        self.activation = activation
-        self.df_activation = df_activation
+
+        # Hidden layer activation
+        self.hidden_activation = hidden_activation
+        self.df_hidden_activation = df_hidden_activation
+
+        # Output layer activation
+        self.output_activation = output_activation
+        self.df_output_activation = df_output_activation
+
+        # Model parameters
         self.weights = None
+        self.output_values = None
 
     def train(self, x, Y, learning_rate=0.5, max_iter = 30, initialization = glorot_init):
         # NOTE: This only work for a single hidden layer ===============
@@ -27,6 +48,7 @@ class MLP:
 
         # c. The number of outputs (From Y values)
         output_values = Y.unique().tolist()
+        self.output_values = Y.unique().tolist()
         print(f"Output values: {output_values}")
 
 
@@ -59,22 +81,13 @@ class MLP:
 
         # a. Foward propagation
             for row, y_act in zip(x, Y):
-                print("===========================")
-                print(f"Weights: {weights_input2hidden}")
-                print(f"Row: {row}")
-                print("===========================")
                 z = row @ weights_input2hidden
-                print(f"Multiplication w@row: {z}")
 
-                print(f"=== ACTIVATION ===")
-                print(f"Activación: {self.activation(z)}")
-                v = self.activation(z)
+                v = self.hidden_activation(z)
 
-                print("=== OUTPUT LAYER ===")
                 z_2 = v @ weights_hidden2output
 
-                y_pred = self.activation(z_2)
-                print(f"Final result: {y_pred}")
+                y_pred = self.output_activation(z_2)
 
             # b. Calculate the loss
                 # y_act_vector = [1,0] if y_act else [0,1] # Etiqueta 0 se vuelve [1, 0] y 1 se vuelve [0,1]
@@ -83,17 +96,26 @@ class MLP:
 
 
                 loss = self.loss_function(y_act_vector, y_pred)
-                print(f"Loss {loss}")
+                # print(f"Loss {loss}")
 
             # Backpropagate the error
                 loss_derivative = self.df_loss_function(y_act_vector, y_pred)
-                activation_derivative = self.df_activation(z_2) #ie RELU
+                activation_derivative = self.df_output_activation(z_2)
 
-                # Chain rule: loss derivative / relu derivative
-                delta = loss_derivative * activation_derivative
+
+
+                # =========================================================
+                # Sigmoid/ReLU return one derivative per output (elementwise).
+                # Softmax returns a Jacobian matrix, so the upstream gradient
+                # is multiplied by that matrix instead.
+                if np.ndim(activation_derivative) == 2:
+                    delta = activation_derivative @ loss_derivative
+                else:
+                    delta = loss_derivative * activation_derivative
+                # =========================================================
 
                 output_layer_gradients = np.outer(v, delta)
-                hidden_layer_gradients = np.outer(row, (weights_hidden2output @ delta) * self.df_activation(z))
+                hidden_layer_gradients = np.outer(row, (weights_hidden2output @ delta) * self.df_hidden_activation(z))
 
                 weights_hidden2output -= learning_rate * output_layer_gradients
                 weights_input2hidden -= learning_rate * hidden_layer_gradients
@@ -109,10 +131,16 @@ class MLP:
 
         # Hidden Layer
         z = x @ weights_input2hidden
-        v = self.activation(z)
+        v = self.hidden_activation(z)
 
         # Hidden to output layer
         z_2 = v @ weights_hidden2output
-        y_pred = self.activation(z_2)
+        y_pred = self.output_activation(z_2)
 
-        return y_pred
+        print("z:", np.std(z, axis=0))
+        print("v:", np.std(v, axis=0))
+        print("z_2:", np.std(z_2, axis=0))
+        print("y_pred:", np.std(y_pred, axis=0))
+
+        indices = np.argmax(y_pred, axis=1)
+        return np.array(self.output_values)[indices]

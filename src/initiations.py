@@ -14,7 +14,7 @@ import math
 # n_outputs. Number of neurons in that layer
 
 def glorot_init(n_inputs, n_outputs):
-    print("Glorot Initalization")
+    # print("Glorot Initalization")
 
     mean = 0
     s_deviation = math.sqrt((2 / (n_inputs + n_outputs)))
@@ -24,7 +24,7 @@ def glorot_init(n_inputs, n_outputs):
 
 def he_init(n_inputs, n_outputs):
     # Designed for RELU related activations
-    print("He Initalization")
+    # print("He Initalization")
 
     mean = 0
     s_deviation = math.sqrt((2 / (n_inputs)))
@@ -34,7 +34,7 @@ def he_init(n_inputs, n_outputs):
 
 
 def lecun_init(n_inputs, n_outputs):
-    print("LeCun Initalization")
+    # print("LeCun Initalization")
 
     mean = 0
     s_deviation = math.sqrt((1 / (n_inputs)))
