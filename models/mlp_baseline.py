@@ -48,7 +48,7 @@ class MLP:
         self.biases = None
         self.output_values = None
 
-    def train(self, x, Y, learning_rate=0.5, max_iter = 30, initialization = "glorot"):
+    def train(self, x, Y, learning_rate=0.5, max_iter = 30, initialization = "glorot", patience=5, tolerance = 1e-4):
         
         np.random.seed(40278603)
 
@@ -106,10 +106,15 @@ class MLP:
 
         # GENERALIZE FOWARD PASS
 
+        best_loss = np.inf
+        epochs_without_improvement = 0
+
         # =========================================================================
 
         for epoch in range(0, max_iter):
             print(f"Epoch: {epoch + 1} / {max_iter}") 
+            epoch_loss = 0.0
+
 
             # For each row, does linear combination to next layer (foward pass)
 
@@ -146,6 +151,7 @@ class MLP:
                 loss_function = LOSS_FUNCTIONS['mse']['f']
 
                 loss = loss_function(y_act_vector, y_pred)
+                epoch_loss += loss
 
         # =========================================================================
 
@@ -184,6 +190,34 @@ class MLP:
                 for i in range(len(weights)):
                     weights[i] -= learning_rate * weight_gradients[i] # update weights
                     biases[i] -= learning_rate * bias_gradients[i] # update biases
+
+        # CALCULATE LOSS IMPROVEMENT FOR CONVERGENCE =============================================
+            average_epoch_loss = epoch_loss / len(x)
+
+            if best_loss == np.inf:
+                loss_improvement = 0.0
+            else:
+                loss_improvement = best_loss - average_epoch_loss
+
+            if best_loss == np.inf or loss_improvement > tolerance:
+                best_loss = average_epoch_loss
+                epochs_without_improvement = 0
+            else:
+                epochs_without_improvement += 1
+
+            print(
+                f"Epoch: {epoch + 1} / {max_iter} | "
+                f"loss: {average_epoch_loss:.6f} | "
+                f"improvement: {loss_improvement:.6f} | "
+                f"patience: {epochs_without_improvement} / {patience}"
+            )
+
+            if epochs_without_improvement >= patience:
+                print("Early stop: loss improvement stayed under tolerance.")
+                break
+
+        # =======================================================================================
+
 
         # Store weigthts when its over
         self.weights = weights
