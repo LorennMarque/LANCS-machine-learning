@@ -13,7 +13,8 @@ ACTIVATIONS = {
 }
 
 LOSS_FUNCTIONS = {
-    "mse": {"f": mse_loss, "df": derivative_mse_loss}
+    "mse": {"f": mse_loss, "df": derivative_mse_loss},
+    "cross_entropy": {"f": cross_entropy_loss, "df": derivative_cross_entropy_loss}
 }
 
 INITIALIZATIONS = {
@@ -61,12 +62,12 @@ class MLP:
         learning_rate=0.5,
         max_iter = 30,
         initialization = "glorot",
-        patience=5,
-        tolerance = 1e-4,
         batch_size = 1,
         batch_normalization = False,
         bn_momentum = 0.9,
         weight_decay = 0,
+        x_val = None,
+        Y_val = None,
         ):
         
         np.random.seed(40278603)
@@ -138,10 +139,13 @@ class MLP:
 
         # GENERALIZE FOWARD PASS
 
-        best_loss = np.inf
-        epochs_without_improvement = 0
-
         # =========================================================================
+
+        # One value per epoch, so the notebook can plot the curves
+        self.train_loss = []
+        self.val_loss = []
+        self.train_accuracy = []
+        self.val_accuracy = []
 
         for epoch in range(0, max_iter):
             print(f"Epoch: {epoch + 1} / {max_iter}") 
@@ -219,7 +223,7 @@ class MLP:
                 y_act_vector = np.zeros((labels.shape[0], len(output_values)))
                 y_act_vector[np.arange(labels.shape[0]), [class_to_index[label] for label in labels]] = 1
 
-                loss_function = LOSS_FUNCTIONS['mse']['f']
+                loss_function = self.loss_function['f']
 
                 loss = loss_function(y_act_vector, y_pred)
                 epoch_loss += loss * len(x_batch)
@@ -230,7 +234,7 @@ class MLP:
 
         # =========================================================================
 
-                loss_derivative_func = LOSS_FUNCTIONS['mse']['df']
+                loss_derivative_func = self.loss_function['df']
 
                 loss_derivative = loss_derivative_func(y_act_vector, V[-1])
 
@@ -297,33 +301,54 @@ class MLP:
                         bn_gammas[i] -= learning_rate * gamma_gradients[i]
                         bn_betas[i] -= learning_rate * beta_gradients[i]
 
-        # CALCULATE LOSS IMPROVEMENT FOR CONVERGENCE =============================================
+        # =======================================================================================
             average_epoch_loss = epoch_loss / len(x)
+            self.train_loss.append(average_epoch_loss)
 
-            if best_loss == np.inf:
-                loss_improvement = 0.0
+            # Store the weights from this epoch so the foward pass uses them
+            self.weights = weights
+            self.biases = biases
+            self.bn_betas = bn_betas
+            self.bn_gammas = bn_gammas
+            self.bn_means = bn_means
+            self.bn_variances = bn_variances
+            self.batch_normalization = batch_normalization and batch_size > 1
+
+            # Accuracy on the training rows, after this epoch's updates
+            train_pred = self.predict(x)
+            train_accuracy = np.mean(train_pred == np.asarray(Y))
+            self.train_accuracy.append(train_accuracy)
+
+            # Validation does a foward pass only. No weight update.
+            if x_val is not None and Y_val is not None:
+                val_output = self.forward_pass(x_val)
+
+                val_labels = np.asarray(Y_val)
+                val_vector = np.zeros((val_labels.shape[0], len(output_values)))
+                val_vector[np.arange(val_labels.shape[0]), [class_to_index[label] for label in val_labels]] = 1
+
+                val_loss = loss_function(val_vector, val_output)
+                self.val_loss.append(val_loss)
+
+                val_pred = np.array(output_values)[np.argmax(val_output, axis=1)]
+                val_accuracy = np.mean(val_pred == val_labels)
+                self.val_accuracy.append(val_accuracy)
+
+                print(
+                    f"Epoch: {epoch + 1} / {max_iter} | "
+                    f"loss: {average_epoch_loss:.6f} | "
+                    f"val loss: {val_loss:.6f} | "
+                    f"acc: {train_accuracy:.4f} | "
+                    f"val acc: {val_accuracy:.4f}"
+                )
             else:
-                loss_improvement = best_loss - average_epoch_loss
-
-            if best_loss == np.inf or loss_improvement > tolerance:
-                best_loss = average_epoch_loss
-                epochs_without_improvement = 0
-            else:
-                epochs_without_improvement += 1
-
-            print(
-                f"Epoch: {epoch + 1} / {max_iter} | "
-                f"loss: {average_epoch_loss:.6f} | "
-                f"improvement: {loss_improvement:.6f} | "
-                f"patience: {epochs_without_improvement} / {patience}"
-            )
-
-            if epochs_without_improvement >= patience:
-                print("Early stop: loss improvement stayed under tolerance.")
-                break
+                print(
+                    f"Epoch: {epoch + 1} / {max_iter} | "
+                    f"loss: {average_epoch_loss:.6f} | "
+                    f"acc: {train_accuracy:.4f}"
+                )
 
         # =======================================================================================
-
 
         # Store weigthts when its over
         self.weights = weights
@@ -337,7 +362,8 @@ class MLP:
         self.batch_normalization = batch_normalization
 
 
-    def predict(self, x):
+    def forward_pass(self, x):
+        # Same foward pass as predict, but returns the activated values
         v = np.asarray(x)
 
         for i, weight in enumerate(self.weights):
@@ -352,6 +378,12 @@ class MLP:
                 z = (z_norm * self.bn_gammas[i]) + self.bn_betas[i]
 
             v = activation_func(z)
+
+        return v
+
+
+    def predict(self, x):
+        v = self.forward_pass(x)
 
         indices = np.argmax(v, axis=1)
 

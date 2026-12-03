@@ -1,18 +1,18 @@
-# Report
+# Forest cover type
 
+Put `covtype-10.csv` in the `data/` folder, or next to `main.py`. Do not include the CSV in the zip.
 
-NEXT STEPS:
+```bash
+pip install -r requirements.txt
+python main.py
+```
 
+`main.py` trains the reported models and saves the loss and accuracy plots in `figures/`.
 
-=============================================
+The grid search is a separate file, so it does not run with `main.py`:
 
-* Usar split de validación para early stoppping y plots
+```bash
+python hyperparameter_search.py
+```
 
-* Sacar classification_report pq no esta permitido en las instrucciones
-
-* Hacer una versión con batches. y batch normalization
-
-* Batch size, gamma (scale), beta (shift)
-=> we dont activate z directly. we normalize, scale and shift before activation.
-=> Nuevos gradients en backpropagation para shift, scale, normalize
-
+That search trains 216 models for 50 epochs.
