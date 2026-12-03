@@ -4,43 +4,15 @@
 NEXT STEPS:
 
 
-===================================================================================================
+=============================================
 
-* Matrix notation for better generalization. Target ex: "layer_nodes = [54, 16, 8, 4, 5]"
+* Usar split de validación para early stoppping y plots
 
-i.e
+* Sacar classification_report pq no esta permitido en las instrucciones
 
-layer_nodes = [
-    n_input_nodes,
-    *self.hidden_layer_nodes,
-    len(output_values)
-]
+* Hacer una versión con batches. y batch normalization
 
-Your data structure becomes:
+* Batch size, gamma (scale), beta (shift)
+=> we dont activate z directly. we normalize, scale and shift before activation.
+=> Nuevos gradients en backpropagation para shift, scale, normalize
 
-self.weights = [
-    W0,  # Shape (54, 16)
-    W1,  # Shape (16, 8)
-    W2,  # Shape (8, 4)
-    W3   # Shape (4, 5)
-]
-
-Generalize forward propagation
-Instead of storing individual variables such as z, v and z_2, store them in lists:
-
-logits = []
-activations = []
-
-Your current MLP has no bias parameters. I would introduce:
-
-self.weights = None
-self.biases = None
-self.output_values = None
-
-===================================================================================================
-
-* Also dictionary with activations and derivatives to reduce input parameters, also initilization
-
-====================================================================================================
-
-* Implementar early stopping

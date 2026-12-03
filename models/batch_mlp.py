@@ -48,7 +48,26 @@ class MLP:
         self.biases = None
         self.output_values = None
 
-    def train(self, x, Y, learning_rate=0.5, max_iter = 30, initialization = "glorot", patience=5, tolerance = 1e-4):
+        # batch norm model parameters
+        self.bn_betas = None
+        self.bn_gammas = None
+        self.bn_means = None
+        self.bn_variances = None
+        self.batch_normalization = None
+
+
+    def train(
+        self, x, Y,
+        learning_rate=0.5,
+        max_iter = 30,
+        initialization = "glorot",
+        patience=5,
+        tolerance = 1e-4,
+        batch_size = 1,
+        batch_normalization = False,
+        bn_momentum = 0.9,
+        weight_decay = 0,
+        ):
         
         np.random.seed(40278603)
 
@@ -84,13 +103,20 @@ class MLP:
         weights = [] # list of matrixes
         biases = [] # list of list of biases (one per layer)
 
+        bn_gammas = [] # For batch norm
+        bn_betas = [] # For batch norm
+        bn_means = []
+        bn_variances = []
+
         # Fill with initialiced matrix weights
 
         for n in range(0, (len(layer_nodes) - 1)):
+            n_neurons = layer_nodes[n+1]
             # Create the weight matrix for corresponding layers
+        
 
             # Weight mat shape: amount of layer nodes x amount of next layer nodes
-            weight_mat = np.zeros((layer_nodes[n], layer_nodes[n+1]))
+            weight_mat = np.zeros((layer_nodes[n], n_neurons))
 
             # initialize values
             for row_index in range(weight_mat.shape[0]):
@@ -99,8 +125,14 @@ class MLP:
                     weight_mat[row_index, col_index] = initialization(layer_nodes[n], layer_nodes[n+1])
                     
             weights.append(weight_mat)
-            biases.append(np.zeros(layer_nodes[n+1])) # create list of biases for each layer except first.
-    
+            biases.append(np.zeros(n_neurons)) # create list of biases for each layer except first.
+
+            if batch_normalization and batch_size > 1 and n < len(layer_nodes) - 2: # if bn enabled and is not output layer
+                # initialize parametrs for batch norm
+                bn_gammas.append(np.ones(n_neurons))
+                bn_betas.append(np.zeros(n_neurons))
+                bn_means.append(np.zeros(n_neurons))
+                bn_variances.append(np.ones(n_neurons))
 
         # =========================================================================
 
@@ -118,12 +150,31 @@ class MLP:
 
             # For each row, does linear combination to next layer (foward pass)
 
-            for row, y_act in zip(x, Y):
+            #############################
+            ### BATCHES HERE
+            #
+
+            # Shufle data to prevent secuential dependence or similar problems
+            indices = np.random.permutation(len(x))
+            x_shuffled = np.asarray(x)[indices]
+            Y_shuffled = np.asarray(Y)[indices]
+
+            # Slice shuffled data to make N batches 
+            for start in range(0, len(x_shuffled), batch_size):
+                end = start + batch_size
+
+                x_batch = x_shuffled[start:end]
+                y_batch = Y_shuffled[start:end]
+
+            ###############################
 
                 Z = [] # for intermediate z values
-                V = [row] # for intermediate v values
+                V = [x_batch] # for intermediate v values
 
-                v = row # previous layer
+                BN_Z = []
+                BN_VARIANCES = []
+
+                v = x_batch # previous layer
 
                 for i, weight_mat in enumerate(weights):
 
@@ -131,6 +182,24 @@ class MLP:
                     activation_func = ACTIVATIONS[self.activations[i]]['f']
 
                     z = v @ weight_mat + biases[i]
+
+                    # If batch normalization is enabled..
+                    if batch_normalization and batch_size > 1 and i < (len(weights) - 1):
+
+                        batch_mean = np.mean(z, axis=0)
+                        batch_variance = np.var(z, axis=0)
+
+                        BN_VARIANCES.append(batch_variance)
+
+                        norm_z = (z - batch_mean) / np.sqrt(batch_variance + 10e-5)
+
+                        BN_Z.append(norm_z)
+
+                        z = (norm_z * bn_gammas[i]) + bn_betas[i]
+
+                        bn_means[i] = bn_momentum * bn_means[i] + (1 - bn_momentum) * batch_mean
+                        bn_variances[i] = bn_momentum * bn_variances[i] + (1 - bn_momentum) * batch_variance
+
                     v = activation_func(z)
 
                     Z.append(z)
@@ -144,14 +213,16 @@ class MLP:
 
         # =========================================================================
 
-                # Get actual value as 1 and other outputs as 0
-                y_act_vector = np.zeros(len(output_values))
-                y_act_vector[output_values.index(y_act)] = 1
+                # One row per sample: 1 in the true class column, 0 elsewhere.
+                labels = np.asarray(y_batch)
+                class_to_index = {label: i for i, label in enumerate(output_values)}
+                y_act_vector = np.zeros((labels.shape[0], len(output_values)))
+                y_act_vector[np.arange(labels.shape[0]), [class_to_index[label] for label in labels]] = 1
 
                 loss_function = LOSS_FUNCTIONS['mse']['f']
 
                 loss = loss_function(y_act_vector, y_pred)
-                epoch_loss += loss
+                epoch_loss += loss * len(x_batch)
 
         # =========================================================================
 
@@ -166,6 +237,10 @@ class MLP:
                 weight_gradients = [None] * len(weights) # initialize empty
                 bias_gradients = [None] * len(biases)
 
+                # for batch norm
+                gamma_gradients = [None] * len(bn_gammas)
+                beta_gradients = [None] * len(bn_betas)
+
                 gradient = loss_derivative
 
                 for i in reversed(range(len(weights))):
@@ -173,23 +248,54 @@ class MLP:
                     df_activation_func = ACTIVATIONS[self.activations[i]]['df']
                     activation_derivative = df_activation_func(Z[i])
 
-                    # Calculate delta
-                    if np.ndim(activation_derivative) == 2:
-                        delta = activation_derivative.T @ gradient
+                    # A Jacobian has one extra dimension than the gradient.
+                    # Softmax: (classes, classes) or (batch, classes, classes).
+                    # Sigmoid, tanh, ReLU and SiLU stay the same shape as Z and multiply elementwise.
+                    if np.ndim(activation_derivative) == np.ndim(gradient) + 1:
+                        if np.ndim(gradient) == 1:
+                            delta = activation_derivative.T @ gradient
+                        else:
+                            delta = np.einsum("bij,bj->bi", activation_derivative, gradient)
                     else:
                         delta = gradient * activation_derivative
 
-                    # Calculate gradients
-                    weight_gradient = np.outer(V[i], delta) # outer activations , delta
-                    weight_gradients[i] = weight_gradient
-                    bias_gradients[i] = delta
+                    if batch_normalization and batch_size > 1 and i < len(weights) - 1:
 
-                    next_gradient = weights[i] @ delta
+                        norm_z = BN_Z[i]
+                        batch_variance = BN_VARIANCES[i]
+
+                        # Calculate gamma and beta gradients
+                        gamma_gradients[i] = np.sum(delta * norm_z, axis=0)
+                        beta_gradients[i] = np.sum(delta, axis=0)
+
+                        # Backpropagate through scaling
+                        norm_gradient = delta * bn_gammas[i]
+
+                        # Backpropagate through normalization
+                        delta = (
+                            norm_gradient
+                            - np.mean(norm_gradient, axis=0)
+                            - norm_z * np.mean(norm_gradient * norm_z, axis=0)
+                        ) / np.sqrt(batch_variance + 10e-5)
+
+                    # Calculate gradients
+                    weight_gradient = V[i].T @ delta
+                    weight_gradients[i] = weight_gradient
+                    bias_gradients[i] = np.sum(delta, axis = 0)
+
+
+                    next_gradient = delta @ weights[i].T
+                    
                     gradient = next_gradient
 
                 for i in range(len(weights)):
-                    weights[i] -= learning_rate * weight_gradients[i] # update weights
-                    biases[i] -= learning_rate * bias_gradients[i] # update biases
+                    weights[i] -= learning_rate * (weight_gradients[i] + weight_decay * weights[i])
+                    biases[i] -= learning_rate * bias_gradients[i]
+
+                if batch_normalization and batch_size > 1:
+                    for i in range(len(bn_gammas)):
+                        bn_gammas[i] -= learning_rate * gamma_gradients[i]
+                        bn_betas[i] -= learning_rate * beta_gradients[i]
 
         # CALCULATE LOSS IMPROVEMENT FOR CONVERGENCE =============================================
             average_epoch_loss = epoch_loss / len(x)
@@ -223,6 +329,13 @@ class MLP:
         self.weights = weights
         self.biases = biases
 
+        # Batch norm 
+        self.bn_betas = bn_betas
+        self.bn_gammas = bn_gammas
+        self.bn_means = bn_means
+        self.bn_variances = bn_variances
+        self.batch_normalization = batch_normalization
+
 
     def predict(self, x):
         v = np.asarray(x)
@@ -231,6 +344,13 @@ class MLP:
             activation_func = ACTIVATIONS[self.activations[i]]['f']
 
             z = v @ weight + self.biases[i]
+
+            if self.batch_normalization and (i < len(self.weights) - 1):
+
+                z_norm = (z - self.bn_means[i]) / np.sqrt(self.bn_variances[i] + 10e-5)
+
+                z = (z_norm * self.bn_gammas[i]) + self.bn_betas[i]
+
             v = activation_func(z)
 
         indices = np.argmax(v, axis=1)

@@ -57,4 +57,7 @@ def derivative_silu(v):
 def derivative_softmax(v):
     v = np.asarray(v)
     s = softmax(v)
-    return np.diag(s) - np.outer(s, s)
+    if s.ndim == 1:
+        return np.diag(s) - np.outer(s, s)
+    eye = np.eye(s.shape[-1])
+    return s[:, :, None] * eye - s[:, :, None] * s[:, None, :]
